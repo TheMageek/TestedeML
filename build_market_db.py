@@ -1,24 +1,3 @@
-# build_market_db.py
-# ============================================================
-# Cria/atualiza um SQLite com preços (Yahoo Finance / yfinance)
-# + contexto externo (IBOV, USD/BRL, VIX).
-#
-# MELHORIAS:
-# - Migração automática da tabela prices (ADD COLUMN se faltar)
-# - Download robusto:
-#   * bulk -> fallback individual
-#   * individual: yf.download -> fallback yf.Ticker().history
-#   * retry com backoff
-# - Relatório detalhado NO CONSOLE:
-#   * etapa (bulk/single_download/single_history)
-#   * tentativas
-#   * erro/empty
-# - Silencia spam do yfinance durante downloads
-#
-# Requisitos:
-#   pip install -U yfinance pandas numpy
-# ============================================================
-
 import warnings
 warnings.filterwarnings("ignore")
 
@@ -90,7 +69,6 @@ def print_fail_report(df_fail_detail: pd.DataFrame):
     print("- result: EMPTY (sem dados) | EXC (exceção) | FAIL (todas tentativas falharam)")
     print("- info: mensagem curta do erro (se houver)\n")
 
-    # resumo por ticker (último registro)
     last = df_fail_detail.sort_values(["ticker", "ts"]).groupby("ticker").tail(1)
     print("Resumo final por ticker (último status):")
     print(last[["ticker","final_status","final_stage","final_attempts","final_info"]].to_string(index=False))
@@ -101,7 +79,6 @@ def print_fail_report(df_fail_detail: pd.DataFrame):
     print("\nContagem por final_stage:")
     print(last["final_stage"].value_counts().to_string())
 
-    # detalhado completo (pode ser grande, mas útil)
     print("\nDetalhado (todas tentativas):")
     cols = ["ts","ticker","stage","attempt","result","info"]
     print(df_fail_detail[cols].to_string(index=False))
@@ -150,7 +127,6 @@ def init_db_and_migrate(conn: sqlite3.Connection) -> None:
     """)
     conn.commit()
 
-    # migração se a tabela prices era antiga
     cols = set(_table_cols(conn, "prices"))
     for c in ["open","high","low","close","adj_close","volume"]:
         if c not in cols:
@@ -251,7 +227,6 @@ def _normalize_ohlcv(df: pd.DataFrame, ticker: str) -> pd.DataFrame:
     return out
 
 def _yf_download_silent(*args, **kwargs):
-    # silencia prints internos do yfinance
     with contextlib.redirect_stdout(io.StringIO()), contextlib.redirect_stderr(io.StringIO()):
         return yf.download(*args, **kwargs)
 
@@ -279,7 +254,6 @@ def _download_batch_yahoo(tickers: List[str], start: str, end: str) -> Tuple[pd.
     frames = []
     missing = []
 
-    # 1 ticker (colunas simples)
     if isinstance(raw.columns, pd.Index) and (("Close" in raw.columns) or ("Adj Close" in raw.columns)):
         t = tickers[0]
         df1 = _normalize_ohlcv(raw, t)
@@ -289,7 +263,6 @@ def _download_batch_yahoo(tickers: List[str], start: str, end: str) -> Tuple[pd.
             frames.append(df1)
         return (pd.concat(frames, ignore_index=True) if frames else pd.DataFrame()), missing
 
-    # multiindex
     for t in tickers:
         try:
             if t not in raw.columns.get_level_values(0):
@@ -309,19 +282,12 @@ def _download_batch_yahoo(tickers: List[str], start: str, end: str) -> Tuple[pd.
 
 def _download_single_yahoo_with_fallback(ticker: str, start: str, end: str,
                                         fail_log: List[dict]) -> pd.DataFrame:
-    """
-    Tenta:
-    1) yf.download (SINGLE_DOWNLOAD)
-    2) yf.Ticker().history (SINGLE_HISTORY)
-    Com retries/backoff e log detalhado em fail_log.
-    """
     attempts = 0
     last_info = ""
     last_stage = ""
 
     for attempt in range(1, SINGLE_RETRIES + 1):
         attempts += 1
-        # ---------- stage 1: yf.download ----------
         try:
             raw = _yf_download_silent(
                 tickers=ticker, start=start, end=end,
@@ -353,8 +319,6 @@ def _download_single_yahoo_with_fallback(ticker: str, start: str, end: str,
             })
 
         time.sleep(SINGLE_BACKOFF_BASE * attempt)
-
-        # ---------- stage 2: Ticker().history ----------
         try:
             hist = _ticker_history_silent(ticker, start, end)
             df2 = _normalize_ohlcv(hist, ticker)
@@ -384,7 +348,6 @@ def _download_single_yahoo_with_fallback(ticker: str, start: str, end: str,
 
         time.sleep(SINGLE_BACKOFF_BASE * attempt)
 
-    # se chegou aqui, falhou tudo
     fail_log.append({
         "ts": pd.Timestamp.utcnow().isoformat(),
         "ticker": ticker,
@@ -396,26 +359,19 @@ def _download_single_yahoo_with_fallback(ticker: str, start: str, end: str,
     return pd.DataFrame()
 
 def download_prices_robust(tickers: List[str], start: str, end: str,
-                           batch_size: int, sleep_s: float) -> Tuple[pd.DataFrame, pd.DataFrame, pd.DataFrame]:
-    """
-    Retorna:
-    - df_ok: preços
-    - df_fail_simple: ticker/status (compatível com seu print atual)
-    - df_fail_detail: log detalhado pra console
-    """
+    batch_size: int, sleep_s: float) -> Tuple[pd.DataFrame, pd.DataFrame, pd.DataFrame]:
+
     ok_frames = []
     fails_simple = []
-    fail_log = []  # detalhado
+    fail_log = []  
 
     n = len(tickers)
     for i in range(0, n, batch_size):
         batch = tickers[i:i+batch_size]
 
-        # BULK
         try:
             df_batch, missing = _download_batch_yahoo(batch, start, end)
         except Exception as e:
-            # se o bulk der ruim total, marca todos como missing e registra
             df_batch = pd.DataFrame()
             missing = batch[:]
             for t in batch:
@@ -431,7 +387,6 @@ def download_prices_robust(tickers: List[str], start: str, end: str,
         if df_batch is not None and not df_batch.empty:
             ok_frames.append(df_batch)
 
-        # fallback individual pros missing
         for t in missing:
             df1 = _download_single_yahoo_with_fallback(t, start, end, fail_log)
             if df1 is None or df1.empty:
@@ -445,10 +400,8 @@ def download_prices_robust(tickers: List[str], start: str, end: str,
     df_fail_simple = pd.DataFrame(fails_simple, columns=["ticker", "status"]) if fails_simple else pd.DataFrame(columns=["ticker","status"])
     df_fail_detail = pd.DataFrame(fail_log) if fail_log else pd.DataFrame(columns=["ts","ticker","stage","attempt","result","info"])
 
-    # agrega status final por ticker no detalhado (para relatório)
     if not df_fail_detail.empty:
         last = df_fail_detail.sort_values(["ticker","ts"]).groupby("ticker").tail(1).copy()
-        # cria colunas "final_*" e mescla de volta pra facilitar prints
         finals = last[["ticker","stage","attempt","result","info"]].rename(columns={
             "stage":"final_stage",
             "attempt":"final_attempts",
@@ -503,7 +456,6 @@ def main():
     conn = connect_db(DB_PATH)
     init_db_and_migrate(conn)
 
-    # Contexto
     print("\nBaixando contexto externo (Yahoo)...")
     ctx_ok, ctx_fail = download_context(CONTEXT_TICKERS, START, END)
 
@@ -517,7 +469,6 @@ def main():
         print("- contexto falhas:")
         print(ctx_fail.head(20).to_string(index=False))
 
-    # Preços
     print("\nBaixando preços Yahoo em lotes...")
     df_ok, df_fail_simple, df_fail_detail = download_prices_robust(
         tickers=TOP50_BR,
@@ -538,11 +489,8 @@ def main():
         print(f"Faltantes: {df_fail_simple['ticker'].nunique()}")
         print(df_fail_simple.head(50).to_string(index=False))
 
-    # >>> RELATÓRIO DETALHADO NO CONSOLE <<<
-    # (mostra etapas e tentativas)
     print_fail_report(df_fail_detail)
 
-    # meta
     conn.execute("INSERT OR REPLACE INTO meta (key, value) VALUES (?,?)", ("last_update", pd.Timestamp.utcnow().isoformat()))
     conn.execute("INSERT OR REPLACE INTO meta (key, value) VALUES (?,?)", ("start", START))
     conn.execute("INSERT OR REPLACE INTO meta (key, value) VALUES (?,?)", ("end", END))

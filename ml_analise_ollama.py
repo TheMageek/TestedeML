@@ -1,24 +1,3 @@
-# ============================================================
-# FOCO TOTAL: ACC@5% (acertividade dentro de 5%)
-# - Console, tabelas e gráficos priorizam:
-#   * ACC@5% (por ticker e global)
-#   * hits / misses
-#   * quantidade fora de 5% (misses)
-# - Mostra ranking Top 5 e Piores 5
-#
-# TREINO: 2025-01-01 -> 2026-01-31
-# TESTE : 1ª semana Fev/2026 (5 pregões)
-#
-# + AGENTE IA (OLLAMA LOCAL) - MELHORADO:
-#   Heurísticas melhores (sem afirmar causalidade):
-#   - Lookback 2 dias (D-1/D-2): notícias podem impactar no dia seguinte
-#   - "Retorno anormal" (z-score) do ativo no teste
-#   - "Destoou do mercado": retorno do ativo - retorno do IBOV (alpha simples)
-#   - "Relevância por palavras-chave": headlines com termos de evento (earnings, guidance, etc.)
-#   - "Pressão de notícias": news_count elevado + sentimento forte + keywords
-#   -> Gera Excel extra: br_top50_ai_explicacoes.xlsx
-# ============================================================
-
 import warnings
 warnings.filterwarnings("ignore")
 
@@ -72,7 +51,7 @@ CTX_TICKERS = {
     "vix": "^VIX",
 }
 
-FREEZE_NEWS_FEATURES = "last"  # "zero" ou "last"
+FREEZE_NEWS_FEATURES = "last" 
 
 RET_LAGS_PREF = 8
 PRICE_LAGS_PREF = 5
@@ -89,15 +68,6 @@ XGB_PARAMS = dict(
     random_state=42,
 )
 
-# =========================
-# OLLAMA (LOCAL) - CONFIG
-# =========================
-# Ajuste via variáveis de ambiente:
-#   OLLAMA_ENABLED=1
-#   OLLAMA_URL=http://localhost:11434
-#   OLLAMA_MODEL=llama3.1
-#   OLLAMA_TIMEOUT=60
-#
 OLLAMA_ENABLED = os.getenv("OLLAMA_ENABLED", "1").strip() == "1"
 OLLAMA_URL = os.getenv("OLLAMA_URL", "http://localhost:11434").strip().rstrip("/")
 OLLAMA_MODEL = os.getenv("OLLAMA_MODEL", "llama3.1").strip()
@@ -106,14 +76,14 @@ OLLAMA_TIMEOUT = float(os.getenv("OLLAMA_TIMEOUT", "60").strip())
 # =========================
 # HEURÍSTICAS - CONFIG
 # =========================
-LOOKBACK_DAYS = 2               # considera D-1 e D-2
-SENT_ABS_THR = 0.35             # Vader compound forte
-NEWS_COUNT_PCTL = 75            # pico por percentil
-ABRET_Z_THR = 1.25              # retorno anormal (z-score)
-ALPHA_Z_THR = 1.10              # destoou do IBOV (z-score do alpha simples)
-KEYWORD_SCORE_THR = 1           # >=1 keyword relevante no dia/lookup
-HEADLINES_MAX_PER_DAY = 6       # limite de headlines no Excel
-AGENT_MAX_HEADLINES_PROMPT = 14 # limite no prompt pro Ollama
+LOOKBACK_DAYS = 2               
+SENT_ABS_THR = 0.35             
+NEWS_COUNT_PCTL = 75            
+ABRET_Z_THR = 1.25              
+ALPHA_Z_THR = 1.10              
+KEYWORD_SCORE_THR = 1           
+HEADLINES_MAX_PER_DAY = 6      
+AGENT_MAX_HEADLINES_PROMPT = 14 
 
 
 # =========================
@@ -149,7 +119,6 @@ def safe_download_close(ticker: str, start: str, end: str) -> tuple[pd.Series, s
     except Exception:
         pass
 
-    # fallback alternativo
     if ticker.endswith(".SA"):
         alt = ticker[:-3] + ".SAO"
         try:
@@ -262,11 +231,6 @@ def build_daily_news_features_with_headlines(
     end: str,
     max_per_day: int = 6
 ) -> Tuple[pd.DataFrame, pd.DataFrame]:
-    """
-    Retorna:
-    - daily_features: index=BusinessDays, cols news_count/news_sent/kw_score
-    - headlines: dataframe com date/title/link/sent/kw_hits (para Excel/prompt)
-    """
     analyzer = SentimentIntensityAnalyzer()
     news = fetch_yahoo_rss_headlines_rich(ticker)
     idx = pd.date_range(pd.to_datetime(start), pd.to_datetime(end), freq="B")
@@ -282,16 +246,13 @@ def build_daily_news_features_with_headlines(
 
     news["sent"] = news["text"].apply(lambda t: analyzer.polarity_scores(t)["compound"])
 
-    # --- keywords (relevância por termos)
     KW = [
-        # resultados / eventos corporativos
         "earnings","results","guidance","outlook","forecast",
         "dividend","buyback","repurchase","split",
         "downgrade","upgrade","rating","target price","price target",
         "lawsuit","investigation","sec","probe",
         "merger","acquisition","m&a","deal","sale",
         "default","restructuring","bankruptcy",
-        # macro / brasil
         "selic","copom","inflation","cpi","interest rate","rates",
         "oil","brent","petrobras","iron ore","china",
         "currency","real","brl","dollar","usd",
@@ -315,8 +276,6 @@ def build_daily_news_features_with_headlines(
     daily["news_count"] = daily["news_count"].astype(float)
     daily["news_sent"] = daily["news_sent"].astype(float)
     daily["kw_score"] = daily["kw_score"].astype(float)
-
-    # limita headlines por dia (as mais “carregadas”: kw_hits e |sent|)
     news2 = news.copy()
     news2["abs_sent"] = np.abs(news2["sent"].astype(float))
     news2 = news2.sort_values(["date","kw_hits","abs_sent"], ascending=[True, False, False])
@@ -437,7 +396,6 @@ def plot_summary_acc(ok: pd.DataFrame, acc_col: str, errpct_by_ticker: dict, pre
     print(f"- Média de dias FORA de ±{ACC_TOL_PCT:.0f}% (misses): {mean_miss:.2f} de {N_FORECAST}")
     print(f"- Mediana de dias FORA de ±{ACC_TOL_PCT:.0f}% (misses): {median_miss:.2f} de {N_FORECAST}")
 
-    # 1) Histograma ACC@5%
     plt.figure(figsize=(11, 5.4))
     plt.hist(vals, bins=12, alpha=0.80)
     plt.axvline(mean_acc, linestyle="--", linewidth=2, label=f"Média: {mean_acc:.1f}%")
@@ -454,7 +412,6 @@ def plot_summary_acc(ok: pd.DataFrame, acc_col: str, errpct_by_ticker: dict, pre
     savefig("01_hist_acc5_br50.png")
     plt.show()
 
-    # 2) Top 15 piores misses
     worst_misses = ranked.sort_values(["misses", acc_col], ascending=[False, True]).head(15).copy()
     plt.figure(figsize=(11, 6.2))
     plt.barh(worst_misses["ticker"], worst_misses["misses"])
@@ -470,7 +427,6 @@ def plot_summary_acc(ok: pd.DataFrame, acc_col: str, errpct_by_ticker: dict, pre
     savefig("02_top15_misses_acc5.png")
     plt.show()
 
-    # 3) Top 15 melhores ACC
     best15 = ranked.head(15).copy()
     plt.figure(figsize=(11, 6.2))
     plt.barh(best15["ticker"][::-1], best15[acc_col][::-1])
@@ -483,7 +439,6 @@ def plot_summary_acc(ok: pd.DataFrame, acc_col: str, errpct_by_ticker: dict, pre
     savefig("03_top15_acc5.png")
     plt.show()
 
-    # 4) Scatter: vol jan x misses
     x = ranked["jan_vol(ann)"].values.astype(float)
     y = ranked["misses"].values.astype(float)
     corr = float(np.corrcoef(x, y)[0, 1]) if np.isfinite(x).all() and np.isfinite(y).all() else np.nan
@@ -505,7 +460,6 @@ def plot_summary_acc(ok: pd.DataFrame, acc_col: str, errpct_by_ticker: dict, pre
     savefig("04_scatter_misses_vs_vol.png")
     plt.show()
 
-    # 5) Heatmap do erro%
     if len(errpct_by_ticker) > 0:
         tickers_order = ranked["ticker"].tolist()
         dates = list(next(iter(errpct_by_ticker.values())).index)
@@ -535,7 +489,6 @@ def plot_summary_acc(ok: pd.DataFrame, acc_col: str, errpct_by_ticker: dict, pre
         savefig("05_heatmap_erro_pct_acc5.png")
         plt.show()
 
-    # 6) Real vs Prev: TOP 3 e WORST 3
     best3 = ranked.head(3)["ticker"].tolist()
     worst3 = ranked.tail(3)["ticker"].tolist()
 
@@ -612,28 +565,10 @@ def ollama_generate(prompt: str, model: str = None, temperature: float = 0.2, ma
         return None
 
 class AgentNewsImpactAnalyzer:
-    """
-    Heurísticas melhoradas:
-    - (A) Miss/Erro: APE% e hit/miss
-    - (B) Lookback: considera news_count/news_sent/kw_score em D, D-1, D-2
-    - (C) Retorno anormal: z-score do retorno real no teste
-    - (D) Destoou do mercado: alpha = ret_ativo - ret_ibov (z-score)
-    - (E) Palavras-chave relevantes no dia (kw_score)
-    -> Produz:
-      - tabela por dia com colunas extras (ret_real, z, alpha, alpha_z, kw, lookback_news_pressure)
-      - flags por dia
-      - narrativa via Ollama (com fallback)
-    """
     def __init__(self, tol_pct: float = 5.0):
         self.tol_pct = float(tol_pct)
 
     def _news_pressure_with_lookback(self, daily_news: pd.DataFrame) -> pd.Series:
-        """
-        Pressão = soma ponderada no dia + D-1 + D-2:
-          pressure = (count_z + 0.7*count_z(-1) + 0.5*count_z(-2))
-                   + (abs(sent)*1.5 + 1.0*abs(sent)(-1) + 0.7*abs(sent)(-2))
-                   + (kw_score*0.8 + 0.6*kw(-1) + 0.4*kw(-2))
-        """
         dn = daily_news.copy()
         dn["count_z"] = zscore(dn["news_count"])
         dn["abs_sent"] = np.abs(dn["news_sent"].astype(float))
@@ -649,9 +584,9 @@ class AgentNewsImpactAnalyzer:
     def analyze_ticker_window(
         self,
         ticker: str,
-        df_pred: pd.DataFrame,       # index datas, col real/pred
-        daily_news_test: pd.DataFrame,  # index datas teste, col news_count/news_sent/kw_score
-        ibov_close_test: pd.Series   # index datas teste, close do ibov
+        df_pred: pd.DataFrame,       
+        daily_news_test: pd.DataFrame,  
+        ibov_close_test: pd.Series   
     ) -> tuple[pd.DataFrame, List[ImpactSignal], str]:
         dfp = df_pred.copy()
         dfp = dfp.join(daily_news_test, how="left")
@@ -659,28 +594,21 @@ class AgentNewsImpactAnalyzer:
             if c not in dfp.columns:
                 dfp[c] = 0.0
         dfp[["news_count","news_sent","kw_score"]] = dfp[["news_count","news_sent","kw_score"]].fillna(0.0)
-
-        # erro
         dfp["error_pct"] = ((dfp["pred"] - dfp["real"]) / dfp["real"]) * 100.0
         dfp["ape_pct"] = np.abs(dfp["error_pct"])
         dfp["hit"] = dfp["ape_pct"] <= self.tol_pct
         dfp["miss"] = ~dfp["hit"]
-
-        # retorno real e anomalia
         dfp["ret_real"] = np.log(dfp["real"]).diff()
         dfp["ret_z"] = zscore(dfp["ret_real"])
 
-        # alpha simples vs ibov
         ib = to_series(ibov_close_test, "ibov").reindex(dfp.index).ffill()
         ib_ret = np.log(ib).diff()
         dfp["alpha"] = dfp["ret_real"] - ib_ret
         dfp["alpha_z"] = zscore(dfp["alpha"])
 
-        # pressão de notícias (lookback)
         pressure = self._news_pressure_with_lookback(dfp[["news_count","news_sent","kw_score"]].copy())
         dfp["news_pressure_lb"] = pressure
 
-        # limiares
         if dfp["news_count"].sum() > 0:
             count_thr = float(np.nanpercentile(dfp["news_count"].values, NEWS_COUNT_PCTL))
         else:
@@ -694,27 +622,22 @@ class AgentNewsImpactAnalyzer:
             flags = []
             score = 0.0
 
-            # Base
             if bool(r["miss"]):
                 flags.append("miss_(fora_5%)"); score += 2.0
             if float(r["ape_pct"]) >= err_thr:
                 flags.append("erro_alto"); score += 1.0
 
-            # Notícias no dia
             if float(r["news_count"]) >= max(1.0, count_thr) and float(r["news_count"]) > 0:
                 flags.append("pico_news_count"); score += 0.8
             if abs(float(r["news_sent"])) >= SENT_ABS_THR and float(r["news_count"]) > 0:
                 flags.append("sentimento_forte"); score += 0.8
 
-            # Keywords
             if float(r["kw_score"]) >= KEYWORD_SCORE_THR:
                 flags.append("keywords_relevantes"); score += 0.7
 
-            # Lookback news pressure
             if float(r["news_pressure_lb"]) >= pressure_thr and float(r["news_pressure_lb"]) > 0:
                 flags.append("pressao_news_lookback"); score += 1.0
 
-            # Retorno anormal / destoou mercado
             rz = r.get("ret_z", np.nan)
             az = r.get("alpha_z", np.nan)
             if np.isfinite(rz) and abs(float(rz)) >= ABRET_Z_THR:
@@ -724,7 +647,6 @@ class AgentNewsImpactAnalyzer:
 
             signals.append(ImpactSignal(date=pd.to_datetime(dt), flags=flags, score=float(score)))
 
-        # suspeito: miss + (pressao_news_lookback ou keywords ou pico/sent forte) + (retorno_anormal ou destoou)
         dfp["_score"] = [s.score for s in signals]
         suspect = dfp[
             (dfp["miss"]) &
@@ -744,7 +666,6 @@ class AgentNewsImpactAnalyzer:
         hits = int(dfp["hit"].sum())
         misses = int(dfp["miss"].sum())
 
-        # correlações rápidas (indicador)
         corr_pressure = np.nan
         try:
             corr_pressure = float(np.corrcoef(dfp["ape_pct"].values.astype(float), dfp["news_pressure_lb"].values.astype(float))[0, 1])
@@ -758,8 +679,6 @@ class AgentNewsImpactAnalyzer:
                if len(suspect_days) else
                "Sem dias suspeitos fortes (pela combinação news+lookback+choque).")
         )
-
-        # tabela final
         out = dfp[[
             "real","pred","error_pct","ape_pct","hit","miss",
             "news_count","news_sent","kw_score","news_pressure_lb",
@@ -858,7 +777,6 @@ def write_ai_explanations_excel(
         }])
         meta.to_excel(w, sheet_name="SUMMARY", index=False, startrow=0)
 
-        # Ranking compacto
         startrow = 6
         keep_cols = [c for c in ranked.columns if c in [
             "rank","ticker","ticker_usado",f"ACC@{int(tol_pct)}%","hits","misses","n",
@@ -872,11 +790,7 @@ def write_ai_explanations_excel(
 
             df_pred = preds_by_ticker[tk].copy()
             test_idx = df_pred.index
-
-            # IBOV close no teste (para alpha)
             ibov_test = ctx_ibov_close_all.reindex(test_idx).ffill()
-
-            # notícias no teste + lookback para headlines (um pouco antes)
             lookback_start = (pd.to_datetime(test_start) - pd.Timedelta(days=10)).strftime("%Y-%m-%d")
             daily_news_all, headlines = build_daily_news_features_with_headlines(
                 tk, lookback_start, test_end, max_per_day=HEADLINES_MAX_PER_DAY
@@ -891,7 +805,6 @@ def write_ai_explanations_excel(
                 ibov_close_test=ibov_test
             )
 
-            # headlines apenas no período do teste (para excel/prompt)
             h = headlines.copy()
             if h is not None and not h.empty:
                 h = h[(h["date"] >= pd.to_datetime(test_start)) & (h["date"] <= pd.to_datetime(test_end))].copy()
@@ -908,10 +821,8 @@ def write_ai_explanations_excel(
             out.index = [pd.to_datetime(x).strftime("%Y-%m-%d") for x in out.index]
             out.to_excel(w, sheet_name=sheet, startrow=0)
 
-            # narrativa
             pd.DataFrame([{"agent_summary": final_text}]).to_excel(w, sheet_name=sheet, index=False, startrow=len(out)+3)
 
-            # flags por dia
             flags_rows = []
             for s in signals:
                 flags_rows.append({
@@ -921,7 +832,6 @@ def write_ai_explanations_excel(
                 })
             pd.DataFrame(flags_rows).to_excel(w, sheet_name=sheet, index=False, startrow=len(out)+6)
 
-            # headlines
             if h is None or h.empty:
                 hh = pd.DataFrame([{"date": "", "sent": "", "kw_hits": "", "title": "(sem headlines no RSS nesse período)", "link": ""}])
             else:
@@ -929,7 +839,6 @@ def write_ai_explanations_excel(
                 hh["date"] = hh["date"].apply(lambda x: pd.to_datetime(x).strftime("%Y-%m-%d"))
             hh.to_excel(w, sheet_name=sheet, index=False, startrow=len(out)+10+len(flags_rows))
 
-            # overview
             rows_overview.append({
                 "grupo": label,
                 "ticker": tk,
@@ -964,9 +873,6 @@ def main():
     start_all = train_start
     end_all   = test_end
 
-    # -------------------------
-    # BAIXA CONTEXTO (IBOV, USD, VIX)
-    # -------------------------
     ctx_ibov, st1 = safe_download_close(CTX_TICKERS["ibov"], start_all, end_all)
     ctx_usdb, st2 = safe_download_close(CTX_TICKERS["usdb"], start_all, end_all)
     ctx_vix,  st3 = safe_download_close(CTX_TICKERS["vix"],  start_all, end_all)
@@ -978,9 +884,6 @@ def main():
     preds_by_ticker = {}
     errpct_by_ticker = {}
 
-    # -------------------------
-    # LOOP TICKERS
-    # -------------------------
     for tk in TOP50_BR:
         price, st = safe_download_close(tk, start_all, end_all)
         if price.empty:
@@ -991,9 +894,6 @@ def main():
         if st.startswith("ok_alt:"):
             ticker_used = st.split(":", 1)[1]
 
-        # -------------------------
-        # SPLIT TREINO vs TESTE
-        # -------------------------
         train_price = price[(price.index >= train_start) & (price.index <= train_end)].asfreq("B").ffill()
         feb_price = price[(price.index >= test_start) & (price.index < test_end)].asfreq("B").dropna().iloc[:N_FORECAST].copy()
 
@@ -1001,20 +901,17 @@ def main():
             rows.append({"ticker": tk, "ticker_usado": ticker_used, "status": "poucos_dados"})
             continue
 
-        # params auto
+
         n_ret_lags = auto_k(len(train_price.dropna()), RET_LAGS_PREF)
         n_price_lags = auto_k(len(train_price.dropna()), PRICE_LAGS_PREF)
         vol_window = auto_k(len(train_price.dropna()), VOL_WINDOW_PREF)
 
-        # contexto alinhado ao treino
         ctx_ibov_tr = ctx_ibov.reindex(train_price.index).ffill()
         ctx_usdb_tr = ctx_usdb.reindex(train_price.index).ffill()
         ctx_vix_tr  = ctx_vix.reindex(train_price.index).ffill()
 
-        # notícias (treino inteiro) - mantém igual
         news_daily = build_daily_news_features(ticker_used, train_start, train_end).reindex(train_price.index).fillna(0.0)
 
-        # features de treino
         feat_train = make_features(
             train_price, ctx_ibov_tr, ctx_usdb_tr, ctx_vix_tr,
             news_daily, n_ret_lags, n_price_lags, vol_window
@@ -1027,17 +924,14 @@ def main():
         X_train = feat_train.drop(columns=["y"])
         y_train = feat_train["y"]
 
-        # TREINO XGBOOST
         model = XGBRegressor(**XGB_PARAMS)
         model.fit(X_train, y_train)
 
-        # INFERÊNCIA WALK-FORWARD (5 pregões)
         history_price = train_price.copy()
         history_ibov = ctx_ibov_tr.copy()
         history_usdb = ctx_usdb_tr.copy()
         history_vix  = ctx_vix_tr.copy()
 
-        # congela news no futuro
         if FREEZE_NEWS_FEATURES == "zero":
             news_future = {"news_count": 0.0, "news_sent": 0.0}
         else:
@@ -1065,18 +959,15 @@ def main():
             preds.append(next_price)
             history_price = pd.concat([history_price, pd.Series([next_price], index=[dt])])
 
-            # contexto: segura último (sem olhar futuro)
             history_ibov = pd.concat([history_ibov, pd.Series([float(history_ibov.iloc[-1])], index=[dt])])
             history_usdb = pd.concat([history_usdb, pd.Series([float(history_usdb.iloc[-1])], index=[dt])])
             history_vix  = pd.concat([history_vix,  pd.Series([float(history_vix.iloc[-1])],  index=[dt])])
 
         preds = pd.Series(preds, index=feb_price.index, name="pred")
 
-        # ACC@5%
         acc, hits, misses, n = acc_at_pct(feb_price, preds, tol_pct=ACC_TOL_PCT)
         aux = calc_aux_metrics(feb_price, preds)
 
-        # vol jan anualizada
         jan_slice = train_price[(train_price.index >= "2026-01-01") & (train_price.index <= "2026-01-31")].dropna()
         jan_ret = np.log(jan_slice).diff().dropna()
         jan_vol = float(jan_ret.std() * np.sqrt(252)) if len(jan_ret) > 5 else np.nan
@@ -1089,8 +980,6 @@ def main():
             "hits": int(hits),
             "misses": int(misses),
             "n": int(n),
-
-            # AUX
             "MAE": aux["MAE"],
             "RMSE": aux["RMSE"],
             "MAPE(%)": aux["MAPE(%)"],
@@ -1103,9 +992,6 @@ def main():
         preds_by_ticker[tk] = pd.concat([feb_price.rename("real"), preds.rename("pred")], axis=1)
         errpct_by_ticker[tk] = ((preds - feb_price) / feb_price) * 100.0
 
-    # -------------------------
-    # RESULTADOS
-    # -------------------------
     res = pd.DataFrame(rows)
     res.to_csv("br_top50_resultados.csv", index=False)
 
@@ -1115,7 +1001,6 @@ def main():
     acc_col = f"ACC@{ACC_TOL_PCT:.0f}%"
     ok = ok.sort_values([acc_col, "misses", "hits"], ascending=[False, True, False])
 
-    # CONSOLE
     print("\n===== RESUMO EXECUÇÃO =====")
     print(f"Total tickers: {len(TOP50_BR)}")
     print(f"OK: {len(ok)} | Falhas: {len(res) - len(ok)}")
@@ -1149,9 +1034,6 @@ def main():
     if len(ok) > 0:
         print_rank_top_bottom(ok, acc_col)
 
-    # -------------------------
-    # EXCEL principal
-    # -------------------------
     with pd.ExcelWriter("br_top50_resultados.xlsx") as w:
         res.to_excel(w, sheet_name="RESUMO_GERAL", index=False)
         ok.to_excel(w, sheet_name="SOMENTE_OK", index=False)
@@ -1177,9 +1059,6 @@ def main():
             if tk in preds_by_ticker:
                 preds_by_ticker[tk].to_excel(w, sheet_name=f"WORST_{tk[:6]}")
 
-    # -------------------------
-    # AGENTE IA: Excel explicativo (3 melhores / 3 piores) - MELHORADO
-    # -------------------------
     if len(ok) > 0:
         ranked2 = ok.sort_values([acc_col, "misses", "hits"], ascending=[False, True, False]).copy()
         ranked2.insert(0, "rank", range(1, len(ranked2) + 1))
@@ -1190,7 +1069,7 @@ def main():
             path_xlsx="br_top50_ai_explicacoes.xlsx",
             ranked=ranked2,
             best3=all_ok,
-            worst3=[],   # vazio
+            worst3=[],   
             preds_by_ticker=preds_by_ticker,
             ctx_ibov_close_all=ctx_ibov,
             test_start=test_start,
@@ -1208,9 +1087,6 @@ def main():
         print(f"- Item - Keywords relevantes (kw_score >= {KEYWORD_SCORE_THR})")
         print(f"- Item - Pico news_count (pctl {NEWS_COUNT_PCTL}) e sentimento forte (|sent| >= {SENT_ABS_THR})")
 
-    # -------------------------
-    # GRÁFICOS
-    # -------------------------
     if len(ok) > 0:
         plot_summary_acc(ok, acc_col, errpct_by_ticker, preds_by_ticker)
 

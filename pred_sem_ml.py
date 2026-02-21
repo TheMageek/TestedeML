@@ -234,10 +234,9 @@ if best_order is not None:
     preds["ARIMA"] = pd.Series(np.asarray(arima_fit.forecast(len(feb))).reshape(-1), index=feb.index)
     params["ARIMA"] = {"order(p,d,q)": best_order}
 else:
-    # se tudo falhar, não inclui
     pass
 
-# Theta
+
 if HAS_THETA:
     best = {"deseasonalize": None, "mae": np.inf}
     for deseasonalize in [True, False]:

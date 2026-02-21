@@ -1,15 +1,3 @@
-# ============================================================
-# FOCO TOTAL: ACC@5% (acertividade dentro de 5%)
-# - Console, tabelas e gráficos priorizam:
-#   * ACC@5% (por ticker e global)
-#   * hits / misses
-#   * quantidade fora de 5% (misses)
-# - Mostra ranking Top 5 e Piores 5
-#
-# TREINO: 2025-01-01 -> 2026-01-31
-# TESTE : 1ª semana Fev/2026 (5 pregões)
-# ============================================================
-
 import warnings
 warnings.filterwarnings("ignore")
 
@@ -107,8 +95,6 @@ def safe_download_close(ticker: str, start: str, end: str) -> tuple[pd.Series, s
             return to_series(df.iloc[:, 0], ticker), "ok"
     except Exception:
         pass
-
-    # fallback alternativo (mantive como você tinha)
     if ticker.endswith(".SA"):
         alt = ticker[:-3] + ".SAO"
         try:
@@ -133,13 +119,6 @@ def _ape_pct(y_true: np.ndarray, y_pred: np.ndarray) -> np.ndarray:
     return np.abs((y_t - y_p) / denom) * 100.0
 
 def acc_at_pct(y_true: pd.Series, y_pred: pd.Series, tol_pct: float = 5.0) -> tuple[float, int, int, int]:
-    """
-    >>> AQUI é a parte da ACERTIVIDADE (ACC@5%) <<<
-    - Calcula o erro percentual absoluto (APE%)
-    - hits: quantos dias ficaram dentro de tol_pct
-    - misses: quantos dias ficaram fora
-    - acc: hits/total em %
-    """
     ape = _ape_pct(y_true.values, y_pred.values)
     mask = ~np.isnan(ape)
     hits = int(np.sum((ape <= tol_pct) & mask))
@@ -149,7 +128,6 @@ def acc_at_pct(y_true: pd.Series, y_pred: pd.Series, tol_pct: float = 5.0) -> tu
     return acc, hits, misses, total
 
 def calc_aux_metrics(y_true: pd.Series, y_pred: pd.Series) -> dict:
-    # AUXILIAR (não é foco)
     y_t = np.asarray(y_true).reshape(-1)
     y_p = np.asarray(y_pred).reshape(-1)
     mae = float(mean_absolute_error(y_t, y_p))
@@ -158,10 +136,6 @@ def calc_aux_metrics(y_true: pd.Series, y_pred: pd.Series) -> dict:
     mape = float(np.nanmean(np.abs((y_t - y_p) / denom)) * 100)
     return {"MAE": mae, "RMSE": rmse, "MAPE(%)": mape}
 
-
-# =========================
-# NOTÍCIAS (Yahoo RSS + VADER)
-# =========================
 def fetch_yahoo_rss_headlines(ticker: str) -> pd.DataFrame:
     url = f"https://feeds.finance.yahoo.com/rss/2.0/headline?s={ticker}&region=US&lang=en-US"
     feed = feedparser.parse(url)
@@ -320,9 +294,6 @@ def plot_summary_acc(ok: pd.DataFrame, acc_col: str, errpct_by_ticker: dict, pre
     print(f"- Média de dias FORA de ±{ACC_TOL_PCT:.0f}% (misses): {mean_miss:.2f} de {N_FORECAST}")
     print(f"- Mediana de dias FORA de ±{ACC_TOL_PCT:.0f}% (misses): {median_miss:.2f} de {N_FORECAST}")
 
-    # -------------------------
-    # 1) Histograma ACC@5% com faixas de referência
-    # -------------------------
     plt.figure(figsize=(11, 5.4))
     plt.hist(vals, bins=12, alpha=0.80)
     plt.axvline(mean_acc, linestyle="--", linewidth=2, label=f"Média: {mean_acc:.1f}%")
@@ -339,9 +310,6 @@ def plot_summary_acc(ok: pd.DataFrame, acc_col: str, errpct_by_ticker: dict, pre
     savefig("01_hist_acc5_br50.png")
     plt.show()
 
-    # -------------------------
-    # 2) Top 15 piores misses
-    # -------------------------
     worst_misses = ranked.sort_values(["misses", acc_col], ascending=[False, True]).head(15).copy()
     plt.figure(figsize=(11, 6.2))
     plt.barh(worst_misses["ticker"], worst_misses["misses"])
@@ -357,9 +325,6 @@ def plot_summary_acc(ok: pd.DataFrame, acc_col: str, errpct_by_ticker: dict, pre
     savefig("02_top15_misses_acc5.png")
     plt.show()
 
-    # -------------------------
-    # 3) Top 15 melhores ACC
-    # -------------------------
     best15 = ranked.head(15).copy()
     plt.figure(figsize=(11, 6.2))
     plt.barh(best15["ticker"][::-1], best15[acc_col][::-1])
@@ -372,9 +337,6 @@ def plot_summary_acc(ok: pd.DataFrame, acc_col: str, errpct_by_ticker: dict, pre
     savefig("03_top15_acc5.png")
     plt.show()
 
-    # -------------------------
-    # 4) Scatter: vol jan x misses
-    # -------------------------
     x = ranked["jan_vol(ann)"].values.astype(float)
     y = ranked["misses"].values.astype(float)
     corr = float(np.corrcoef(x, y)[0, 1]) if np.isfinite(x).all() and np.isfinite(y).all() else np.nan
@@ -396,9 +358,6 @@ def plot_summary_acc(ok: pd.DataFrame, acc_col: str, errpct_by_ticker: dict, pre
     savefig("04_scatter_misses_vs_vol.png")
     plt.show()
 
-    # -------------------------
-    # 5) Heatmap do erro%
-    # -------------------------
     if len(errpct_by_ticker) > 0:
         tickers_order = ranked["ticker"].tolist()
         dates = list(next(iter(errpct_by_ticker.values())).index)
@@ -429,9 +388,6 @@ def plot_summary_acc(ok: pd.DataFrame, acc_col: str, errpct_by_ticker: dict, pre
         savefig("05_heatmap_erro_pct_acc5.png")
         plt.show()
 
-    # -------------------------
-    # 6) Real vs Prev: TOP 3 e WORST 3
-    # -------------------------
     best3 = ranked.head(3)["ticker"].tolist()
     worst3 = ranked.tail(3)["ticker"].tolist()
 
@@ -484,9 +440,6 @@ def main():
     start_all = train_start
     end_all   = test_end
 
-    # -------------------------
-    # BAIXA CONTEXTO (IBOV, USD, VIX)
-    # -------------------------
     ctx_ibov, st1 = safe_download_close(CTX_TICKERS["ibov"], start_all, end_all)
     ctx_usdb, st2 = safe_download_close(CTX_TICKERS["usdb"], start_all, end_all)
     ctx_vix,  st3 = safe_download_close(CTX_TICKERS["vix"],  start_all, end_all)
@@ -498,13 +451,9 @@ def main():
     preds_by_ticker = {}
     errpct_by_ticker = {}
 
-    # -------------------------
-    # LOOP TICKERS
-    # -------------------------
     for tk in TOP50_BR:
         price, st = safe_download_close(tk, start_all, end_all)
         if price.empty:
-            # >>> AQUI entra como "deu errado" (falha_download)
             rows.append({"ticker": tk, "ticker_usado": "", "status": st})
             continue
 
@@ -512,59 +461,44 @@ def main():
         if st.startswith("ok_alt:"):
             ticker_used = st.split(":", 1)[1]
 
-        # -------------------------
-        # SPLIT TREINO vs TESTE
-        # -------------------------
         train_price = price[(price.index >= train_start) & (price.index <= train_end)].asfreq("B").ffill()
         feb_price = price[(price.index >= test_start) & (price.index < test_end)].asfreq("B").dropna().iloc[:N_FORECAST].copy()
 
         if len(train_price.dropna()) < 150 or len(feb_price) < N_FORECAST:
-            # >>> AQUI entra como "deu errado" (poucos_dados)
+            
             rows.append({"ticker": tk, "ticker_usado": ticker_used, "status": "poucos_dados"})
             continue
 
-        # params auto
         n_ret_lags = auto_k(len(train_price.dropna()), RET_LAGS_PREF)
         n_price_lags = auto_k(len(train_price.dropna()), PRICE_LAGS_PREF)
         vol_window = auto_k(len(train_price.dropna()), VOL_WINDOW_PREF)
 
-        # contexto alinhado ao treino
         ctx_ibov_tr = ctx_ibov.reindex(train_price.index).ffill()
         ctx_usdb_tr = ctx_usdb.reindex(train_price.index).ffill()
         ctx_vix_tr  = ctx_vix.reindex(train_price.index).ffill()
 
-        # notícias (treino inteiro)
         news_daily = build_daily_news_features(ticker_used, train_start, train_end).reindex(train_price.index).fillna(0.0)
 
-        # features de treino
         feat_train = make_features(
             train_price, ctx_ibov_tr, ctx_usdb_tr, ctx_vix_tr,
             news_daily, n_ret_lags, n_price_lags, vol_window
         )
 
         if len(feat_train) < 80:
-            # >>> AQUI entra como "deu errado" (features_insuf)
             rows.append({"ticker": tk, "ticker_usado": ticker_used, "status": "features_insuf"})
             continue
 
         X_train = feat_train.drop(columns=["y"])
         y_train = feat_train["y"]
 
-        # ----------------------------------------------------
-        # >>> AQUI é a parte do TREINO do modelo (XGBoost) <<<
-        # ----------------------------------------------------
         model = XGBRegressor(**XGB_PARAMS)
         model.fit(X_train, y_train)
 
-        # ----------------------------------------------------
-        # INFERÊNCIA WALK-FORWARD na semana de fev (5 pregões)
-        # ----------------------------------------------------
         history_price = train_price.copy()
         history_ibov = ctx_ibov_tr.copy()
         history_usdb = ctx_usdb_tr.copy()
         history_vix  = ctx_vix_tr.copy()
 
-        # congela news
         if FREEZE_NEWS_FEATURES == "zero":
             news_future = {"news_count": 0.0, "news_sent": 0.0}
         else:
@@ -592,27 +526,20 @@ def main():
             preds.append(next_price)
             history_price = pd.concat([history_price, pd.Series([next_price], index=[dt])])
 
-            # contexto: segura último (sem olhar futuro)
             history_ibov = pd.concat([history_ibov, pd.Series([float(history_ibov.iloc[-1])], index=[dt])])
             history_usdb = pd.concat([history_usdb, pd.Series([float(history_usdb.iloc[-1])], index=[dt])])
             history_vix  = pd.concat([history_vix,  pd.Series([float(history_vix.iloc[-1])],  index=[dt])])
 
         preds = pd.Series(preds, index=feb_price.index, name="pred")
 
-        # ----------------------------------------------------
-        # >>> AQUI calcula a ACERTIVIDADE (ACC@5%) do ticker <<<
-        # ----------------------------------------------------
         acc, hits, misses, n = acc_at_pct(feb_price, preds, tol_pct=ACC_TOL_PCT)
 
-        # métricas auxiliares (não foco)
         aux = calc_aux_metrics(feb_price, preds)
 
-        # vol jan anualizada (pra análise)
         jan_slice = train_price[(train_price.index >= "2026-01-01") & (train_price.index <= "2026-01-31")].dropna()
         jan_ret = np.log(jan_slice).diff().dropna()
         jan_vol = float(jan_ret.std() * np.sqrt(252)) if len(jan_ret) > 5 else np.nan
 
-        # status OK
         rows.append({
             "ticker": tk,
             "ticker_usado": ticker_used,
@@ -622,7 +549,6 @@ def main():
             "misses": int(misses),
             "n": int(n),
 
-            # AUX (não foco)
             "MAE": aux["MAE"],
             "RMSE": aux["RMSE"],
             "MAPE(%)": aux["MAPE(%)"],
@@ -635,9 +561,6 @@ def main():
         preds_by_ticker[tk] = pd.concat([feb_price.rename("real"), preds.rename("pred")], axis=1)
         errpct_by_ticker[tk] = ((preds - feb_price) / feb_price) * 100.0
 
-    # -------------------------
-    # RESULTADOS
-    # -------------------------
     res = pd.DataFrame(rows)
     res.to_csv("br_top50_resultados.csv", index=False)
 
@@ -647,20 +570,10 @@ def main():
     acc_col = f"ACC@{ACC_TOL_PCT:.0f}%"
     ok = ok.sort_values([acc_col, "misses", "hits"], ascending=[False, True, False])
 
-    # =========================
-    # CONSOLE: Execução + Falhas
-    # =========================
     print("\n===== RESUMO EXECUÇÃO =====")
     print(f"Total tickers: {len(TOP50_BR)}")
     print(f"OK: {len(ok)} | Falhas: {len(res) - len(ok)}")
 
-    # -----------------------------------------------------------
-    # >>> AQUI mostra "o que deu errado" (tabela falhas) <<<
-    # status pode ser:
-    # - falha_download
-    # - poucos_dados
-    # - features_insuf
-    # -----------------------------------------------------------
     if len(falhas) > 0:
         print("\n===== O QUE DEU ERRADO (FALHAS) =====")
         print("Legenda rápida:")
@@ -669,7 +582,6 @@ def main():
         print("- features_insuf : após montar features, sobraram poucas linhas úteis\n")
         print(falhas[["ticker","ticker_usado","status"]].head(50).to_string(index=False))
 
-        # resumo por tipo de falha
         print("\nResumo por tipo de falha:")
         print(falhas["status"].value_counts().to_string())
 
@@ -677,9 +589,6 @@ def main():
     print(f"Treino: {train_start} -> {train_end} | Teste: 1ª semana Fev/{YEAR} ({N_FORECAST} pregões)")
     print(f"Meta/faixa: ficar dentro de ±{ACC_TOL_PCT:.0f}%")
 
-    # -------------------------
-    # ACC GLOBAL (hits/misses somados)
-    # -------------------------
     total_hits = int(ok["hits"].sum()) if len(ok) else 0
     total_miss = int(ok["misses"].sum()) if len(ok) else 0
     total_n = int(ok["n"].sum()) if len(ok) else 0
@@ -688,16 +597,12 @@ def main():
     print("\n--- ACERTIVIDADE (ACC@5%) ---")
     print(f"ACC@{ACC_TOL_PCT:.0f}% GLOBAL: {acc_global:.1f}%")
     print(f"Dentro de 5% (hits): {total_hits}")
-    print(f"Fora de 5% (misses): {total_miss}")  # <<< QUANTIDADE FORA
+    print(f"Fora de 5% (misses): {total_miss}") 
     print(f"Total de pontos avaliados: {total_n}")
 
-    # ranking no console (Top 5 e Piores 5)
     if len(ok) > 0:
         print_rank_top_bottom(ok, acc_col)
 
-    # -------------------------
-    # EXCEL (abas autoexplicativas)
-    # -------------------------
     with pd.ExcelWriter("br_top50_resultados.xlsx") as w:
         res.to_excel(w, sheet_name="RESUMO_GERAL", index=False)
         ok.to_excel(w, sheet_name="SOMENTE_OK", index=False)
@@ -714,7 +619,6 @@ def main():
             w, sheet_name="MAIS_MISSES", index=False
         )
 
-        # detalhe: salvar séries dos 5 melhores/piores (real vs pred)
         best = ranked["ticker"].head(5).tolist()
         worst = ranked["ticker"].tail(5).tolist()
         for tk in best:
@@ -724,9 +628,6 @@ def main():
             if tk in preds_by_ticker:
                 preds_by_ticker[tk].to_excel(w, sheet_name=f"WORST_{tk[:6]}")
 
-    # -------------------------
-    # GRÁFICOS
-    # -------------------------
     if len(ok) > 0:
         plot_summary_acc(ok, acc_col, errpct_by_ticker, preds_by_ticker)
 

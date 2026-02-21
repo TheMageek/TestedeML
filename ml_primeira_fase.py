@@ -24,7 +24,7 @@ from vaderSentiment.vaderSentiment import SentimentIntensityAnalyzer
 # =========================
 YEAR = 2026
 N_FORECAST = 5
-META_MAPE = 2.0  # linha de referência
+META_MAPE = 2.0  
 
 TOP50_BR = [
     "ABEV3.SA","BBAS3.SA","BBDC3.SA","BBDC4.SA","BBSE3.SA",
@@ -45,7 +45,7 @@ CTX_TICKERS = {
     "vix": "^VIX",
 }
 
-FREEZE_NEWS_FEATURES = "last"  # "last" ou "zero"
+FREEZE_NEWS_FEATURES = "last"  
 
 RET_LAGS_PREF = 8
 PRICE_LAGS_PREF = 5
@@ -94,12 +94,7 @@ def calc_metrics(y_true: pd.Series, y_pred: pd.Series) -> dict:
 
 
 def safe_download_close(ticker: str, start: str, end: str) -> tuple[pd.Series, str]:
-    """
-    Retorna (serie_preco, status_string).
-    - silencia prints do yfinance
-    - usa auto_adjust=True
-    - tenta fallback .SAO (às vezes Yahoo aceita)
-    """
+
     def _dl(tk: str):
         with contextlib.redirect_stdout(io.StringIO()), contextlib.redirect_stderr(io.StringIO()):
             return yf.download(tk, start=start, end=end, progress=False, auto_adjust=True)
@@ -224,12 +219,10 @@ def make_features(price: pd.Series, ibov: pd.Series, usdb: pd.Series, vix: pd.Se
 # VISUALIZAÇÃO: GRÁFICOS + TABELAS “AUTOEXPLICATIVAS”
 # =========================
 def plot_summary(ok: pd.DataFrame, errpct_by_ticker: dict, preds_by_ticker: dict):
-    # Tabelas úteis
     top10 = ok.sort_values("MAPE(%)").head(10)
     worst10 = ok.sort_values("MAPE(%)").tail(10)
     stats = ok["MAPE(%)"].describe(percentiles=[0.10, 0.25, 0.50, 0.75, 0.90]).to_frame("MAPE(%)")
 
-    # Métricas globais
     vals = ok["MAPE(%)"].values
     mean_val = float(np.mean(vals))
     median_val = float(np.median(vals))
@@ -237,9 +230,6 @@ def plot_summary(ok: pd.DataFrame, errpct_by_ticker: dict, preds_by_ticker: dict
     pct_le_3 = float((ok["MAPE(%)"] <= 3.0).mean() * 100)
     pct_le_4 = float((ok["MAPE(%)"] <= 4.0).mean() * 100)
 
-    # -------------------------
-    # 0) TABELA RESUMO NO CONSOLE
-    # -------------------------
     print("\n===== RESUMO GLOBAL (MAPE%) =====")
     print(f"Média   : {mean_val:.2f}%")
     print(f"Mediana : {median_val:.2f}%")
@@ -253,16 +243,12 @@ def plot_summary(ok: pd.DataFrame, errpct_by_ticker: dict, preds_by_ticker: dict
     print("\n===== Worst 10 =====")
     print(worst10[["ticker","ticker_usado","MAPE(%)","MAE","RMSE","jan_vol(ann)","news_count_mean","news_sent_mean"]])
 
-    # -------------------------
-    # 1) HISTOGRAMA “EXPLICATIVO”
-    # -------------------------
     plt.figure(figsize=(10.5, 5.2))
     plt.hist(vals, bins=12, alpha=0.75)
     plt.axvline(mean_val, linestyle="--", linewidth=2, label=f"Média = {mean_val:.2f}%")
     plt.axvline(median_val, linestyle="--", linewidth=2, label=f"Mediana = {median_val:.2f}%")
     plt.axvline(META_MAPE, linestyle=":", linewidth=2, label=f"Meta = {META_MAPE:.0f}%")
 
-    # Faixa “boa” (0–2%)
     plt.axvspan(0, META_MAPE, alpha=0.10, label="Zona desejável (<= 2%)")
 
     plt.title("Distribuição do Erro (MAPE%) - BR50\nTreino: Jan | Teste: 1ª semana de Fev (5 pregões)")
@@ -272,9 +258,6 @@ def plot_summary(ok: pd.DataFrame, errpct_by_ticker: dict, preds_by_ticker: dict
     savefig("hist_mape_br50_melhorado.png")
     plt.show()
 
-    # -------------------------
-    # 2) BOXPLOT “EXPLICATIVO”
-    # -------------------------
     plt.figure(figsize=(9, 5))
     bp = plt.boxplot(vals, vert=True, showmeans=True)
 
@@ -282,7 +265,6 @@ def plot_summary(ok: pd.DataFrame, errpct_by_ticker: dict, preds_by_ticker: dict
     plt.title("Boxplot do MAPE (%) - BR50\n(Com média e meta 2%)")
     plt.ylabel("MAPE (%)")
 
-    # Texto com estatísticas principais
     q1 = float(np.percentile(vals, 25))
     q3 = float(np.percentile(vals, 75))
     p90 = float(np.percentile(vals, 90))
@@ -298,9 +280,6 @@ def plot_summary(ok: pd.DataFrame, errpct_by_ticker: dict, preds_by_ticker: dict
     savefig("box_mape_br50_melhorado.png")
     plt.show()
 
-    # -------------------------
-    # 3) TOP 15 (BARRA HORIZONTAL)
-    # -------------------------
     top15 = ok.sort_values("MAPE(%)").head(15).copy()
     plt.figure(figsize=(10, 6))
     plt.barh(top15["ticker"], top15["MAPE(%)"])
@@ -313,14 +292,10 @@ def plot_summary(ok: pd.DataFrame, errpct_by_ticker: dict, preds_by_ticker: dict
     savefig("top15_mape_br50_melhorado.png")
     plt.show()
 
-    # -------------------------
-    # 4) SCATTER (VOL x MAPE) + TRENDLINE + CORRELAÇÃO
-    # -------------------------
     x = ok["jan_vol(ann)"].values.astype(float)
     y = ok["MAPE(%)"].values.astype(float)
     corr = float(np.corrcoef(x, y)[0, 1])
 
-    # Trendline simples (polyfit)
     m, b = np.polyfit(x, y, 1)
     xx = np.linspace(np.min(x), np.max(x), 100)
     yy = m * xx + b
@@ -337,9 +312,6 @@ def plot_summary(ok: pd.DataFrame, errpct_by_ticker: dict, preds_by_ticker: dict
     savefig("scatter_mape_vs_vol_br50_melhorado.png")
     plt.show()
 
-    # -------------------------
-    # 5) GRUPOS DE VOLATILIDADE (BAIXA / MÉDIA / ALTA)
-    # -------------------------
     tmp = ok.copy()
     tmp["vol_group"] = pd.qcut(tmp["jan_vol(ann)"], 3, labels=["Baixa vol", "Média vol", "Alta vol"])
     grp_mean = tmp.groupby("vol_group")["MAPE(%)"].mean().reindex(["Baixa vol", "Média vol", "Alta vol"])
@@ -354,16 +326,12 @@ def plot_summary(ok: pd.DataFrame, errpct_by_ticker: dict, preds_by_ticker: dict
     savefig("mape_por_grupo_vol_br50.png")
     plt.show()
 
-    # -------------------------
-    # 6) HEATMAP DE ERRO % (CENTRADO EM ZERO)
-    # -------------------------
     if len(errpct_by_ticker) > 0:
         tickers_order = ok.sort_values("MAPE(%)")["ticker"].tolist()
         dates = list(next(iter(errpct_by_ticker.values())).index)
 
         mat = np.array([errpct_by_ticker[tk].values for tk in tickers_order], dtype=float)
 
-        # centrado no zero
         vmin = float(np.nanmin(mat))
         vmax = float(np.nanmax(mat))
         norm = TwoSlopeNorm(vcenter=0.0, vmin=vmin, vmax=vmax)
@@ -385,9 +353,6 @@ def plot_summary(ok: pd.DataFrame, errpct_by_ticker: dict, preds_by_ticker: dict
         savefig("heatmap_erro_pct_br50_melhorado.png")
         plt.show()
 
-    # -------------------------
-    # 7) EXTRAS: “Piores 5” real vs previsto (gráfico fácil)
-    # -------------------------
     worst5 = ok.sort_values("MAPE(%)").tail(5)["ticker"].tolist()
     for tk in worst5:
         if tk not in preds_by_ticker:
@@ -413,7 +378,6 @@ def main():
     start = f"{YEAR}-01-01"
     end = f"{YEAR}-02-15"
 
-    # contexto externo
     ctx_ibov, st1 = safe_download_close(CTX_TICKERS["ibov"], start, end)
     ctx_usdb, st2 = safe_download_close(CTX_TICKERS["usdb"], start, end)
     ctx_vix,  st3 = safe_download_close(CTX_TICKERS["vix"], start, end)
@@ -421,7 +385,6 @@ def main():
     if ctx_ibov.empty or ctx_usdb.empty or ctx_vix.empty:
         raise ValueError(f"Falha ao baixar contexto externo. status: {st1}, {st2}, {st3}")
 
-    # janeiro (treino)
     ctx_ibov_jan = ctx_ibov[ctx_ibov.index.month == 1].asfreq("B").ffill()
     ctx_usdb_jan = ctx_usdb[ctx_usdb.index.month == 1].asfreq("B").ffill()
     ctx_vix_jan  = ctx_vix[ctx_vix.index.month == 1].asfreq("B").ffill()
@@ -451,7 +414,6 @@ def main():
         n_price_lags = auto_k(len(jan_price), PRICE_LAGS_PREF)
         vol_window = auto_k(len(jan_price), VOL_WINDOW_PREF)
 
-        # notícias por ticker (só janeiro)
         news_daily = build_daily_news_features(ticker_used, YEAR)
 
         feat_jan = make_features(
@@ -469,7 +431,6 @@ def main():
         model = XGBRegressor(**XGB_PARAMS)
         model.fit(X_train, y_train)
 
-        # congelar notícias + contexto em fevereiro (sem olhar o futuro)
         history_price = jan_price.copy()
         history_ibov = ctx_ibov_jan.copy()
         history_usdb = ctx_usdb_jan.copy()
@@ -488,7 +449,6 @@ def main():
 
         preds = []
         for dt in feb_price.index:
-            # contexto em fevereiro: mantém último valor conhecido (naive, sem futuro)
             history_ibov = pd.concat([history_ibov, pd.Series([float(history_ibov.iloc[-1])], index=[dt])])
             history_usdb = pd.concat([history_usdb, pd.Series([float(history_usdb.iloc[-1])], index=[dt])])
             history_vix  = pd.concat([history_vix,  pd.Series([float(history_vix.iloc[-1])],  index=[dt])])
@@ -510,7 +470,6 @@ def main():
         preds = pd.Series(preds, index=feb_price.index, name="pred")
         m = calc_metrics(feb_price, preds)
 
-        # vol jan anualizada
         jan_ret = np.log(jan_price).diff().dropna()
         jan_vol = float(jan_ret.std() * np.sqrt(252)) if len(jan_ret) > 5 else np.nan
 
@@ -542,17 +501,14 @@ def main():
         print("\nFalhas (amostra):")
         print(falhas[["ticker","status"]].head(20))
 
-    # Excel completo + abas extras
     with pd.ExcelWriter("br_top50_resultados.xlsx") as w:
         res.to_excel(w, sheet_name="resumo_geral", index=False)
         ok.to_excel(w, sheet_name="somente_ok", index=False)
         falhas.to_excel(w, sheet_name="falhas", index=False)
 
-        # Top / Worst
         ok.head(15).to_excel(w, sheet_name="TOP15", index=False)
         ok.tail(15).to_excel(w, sheet_name="WORST15", index=False)
 
-        # Real vs Prev para top5 e worst5
         best = ok["ticker"].head(5).tolist()
         worst = ok["ticker"].tail(5).tolist()
         for tk in best:
@@ -562,7 +518,6 @@ def main():
             if tk in preds_by_ticker:
                 preds_by_ticker[tk].to_excel(w, sheet_name=f"WORST_{tk[:6]}")
 
-    # Gráficos + prints
     if len(ok) > 0:
         plot_summary(ok, errpct_by_ticker, preds_by_ticker)
 
